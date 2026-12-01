@@ -1,0 +1,16 @@
+mapple-rosemary -- the Redmi Note 10S (rosemary, MediaTek Helio G95 / MT6785)
+for Open Mapple.
+
+Licences
+  this repository's own code (ci/, device/xiaomi/rosemary/, the installer and
+  mt6785.py under build/mapple/)                         MIT (LICENSE)
+  kernel/mediatek/mt6785/                                MIT and APSL 2.0
+                                                         (its LICENSE,
+                                                         LICENSE.APSL, NOTICE)
+  the Open Mapple repositories cloned by ci/assemble.sh  their own licences
+  XNU                                                    Apple Public Source
+                                                         License 2.0
+
+Nothing of Apple's, nothing of Xiaomi's firmware and no phone image is kept
+here. The kernel layer is a skeleton: it describes where MT6785 drivers go, not
+a working port. See README.md for what has actually been built and run.

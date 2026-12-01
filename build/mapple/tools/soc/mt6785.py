@@ -3,7 +3,10 @@
 # cpu6 and cpu7); the dts says A75 and is wrong, as it was on spaced.
 NAMES = dict(platform='mapple,platform', io='mapple-io', display='mapple,display', fbcon='mapple-fbcon',
              ufs='mapple-ufs', firmware='mapple-shim')
-# The root's SoC entry and the cores' compatible still say what ios-sweet's tree said; nothing reads them.
+# Load-bearing, not decoration: mkadt.py writes ROOT_COMPAT into the root node and CPU_COMPAT
+# into every cpu node, and kernel/mediatek/common/iokit/KernelConfigTables.cpp matches the
+# MappleCPU driver against 'qcom,kryo470'. They become 'mediatek,mt6785' together with an
+# ARM64_BOARD_CONFIG_MT6785 table; changing only this file leaves the CPUs unmatched.
 ROOT_COMPAT = 'qcom,sm7150'
 CPU_COMPAT = ('qcom,kryo470', 'ARM,v8')
 GICD = (0x0c000000, 0x40000)

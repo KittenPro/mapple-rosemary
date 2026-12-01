@@ -15,10 +15,13 @@
  *	exit 0 if DEV's saved area has a sound header naming NAME (chained: a pass 2 completed), 1 if not
  *   mapple-install ilifw FIRMWARE OUT
  *	the touch firmware (FW_NF_ILI7807S_*.bin, from the phone's odm) as mtkloader's item ilifw
- *   mapple-install chain BOOT LOADER PAYLOAD [--backup FILE] [--out FILE]
+ *   mapple-install chain BOOT LOADER PAYLOAD [--no-android] [--backup FILE] [--out FILE]
  *	the loader put in front of the Android kernel of BOOT (a boot partition, or a copy of one) and the payload
  *	after it; written to --out, or back to BOOT, then read back and hashed. --backup keeps BOOT as it was, if it
  *	carries no loader yet. A kernel that already carries a loader is chained again from the Android kernel inside it.
+ *	With --no-android the Android kernel is left out: the loader and payload alone in the kernel section, for a
+ *	boot partition whose stock image leaves no room for both (rosemary). The stock ramdisk, DTB and AVB tail
+ *	are kept as they are; the loader starts XNU without an Android kernel to return to.
  *
  * DEV is the partition that holds the root (userdata in single boot). It ends in two areas of 64 MiB:
  *   end - 128 MiB  saved: a 4 KiB header, then a slot per item (boot at +1 MiB)
@@ -493,20 +496,26 @@ static int avb_vbmeta_offset(const uint8_t *img, size_t n, uint64_t *vbmeta)
 int chain(int argc, char **argv)
 {
 	const char *boot = argv[0], *backup = NULL, *out_path = NULL;
-	size_t n, img_n, prog_n, pay_n, gz_n, blob_n, off, page;
-	uint8_t *d, *img, *prog, *pay, *gz, *blob, *android, *outbuf;
+	size_t n, img_n = 0, prog_n, pay_n, gz_n, blob_n, off, page;
+	uint8_t *d, *img = NULL, *prog, *pay, *gz, *blob, *android = NULL, *outbuf;
 	uint32_t ksize, sizes[5];
-	uint64_t linux_size, android_n, payload_off, total;
+	uint64_t linux_size = 0, android_n = 0, payload_off, total;
 	const uint8_t *parts[5];
 	struct sha1 id;
-	int fd;
+	int fd, no_android = 0, already = 0;
 
-	for (int i = 3; i < argc; i += 2) {
+	for (int i = 3; i < argc;) {
+		if (!strcmp(argv[i], "--no-android")) {
+			no_android = 1;
+			i++;
+			continue;
+		}
 		if (i + 1 == argc)
 			die("%s needs a file", argv[i]);
 		if (!strcmp(argv[i], "--backup")) backup = argv[i + 1];
 		else if (!strcmp(argv[i], "--out")) out_path = argv[i + 1];
 		else die("unknown option %s", argv[i]);
+		i += 2;
 	}
 	d = load(boot, &n);
 	prog = load(argv[1], &prog_n);
@@ -524,41 +533,59 @@ int chain(int argc, char **argv)
 		parts[i] = d + off;
 		off += pages(sizes[i], page);
 	}
-	if (parts[0][0] == 0x1f && parts[0][1] == 0x8b) {
-		img = gunzip(parts[0], ksize, &img_n);
-	} else {
-		img = (uint8_t *)parts[0];
-		img_n = ksize;
-	}
-	if (img_n < 0x40 || memcmp(img + 0x38, "ARM\x64", 4))
-		die("%s: the kernel is not an arm64 Image", boot);
-
-	/* a loader is in front already: the Android Image is the one at CHAIN_OFFSET, res2 (0x28) its length */
-	android = img; android_n = img_n;
-	if (le64(img + 0x28)) {
-		android_n = le64(img + 0x28);
-		if (img_n < CHAIN_OFFSET + android_n || memcmp(img + CHAIN_OFFSET + 0x38, "ARM\x64", 4))
-			die("%s: a chained kernel without the Android Image inside", boot);
-		android = img + CHAIN_OFFSET;
-		printf("chain: %s already carries a loader; chained again from its Android Image\n", boot);
-	}
-	linux_size = le64(android + 0x10);
-
 	if (!pay_n)
 		die("%s: empty payload", argv[2]);
 	if (prog_n < 0x40 || memcmp(prog + 0x38, "ARM\x64", 4) || prog_n > CHAIN_OFFSET)
 		die("%s: not an arm64 program of at most %u bytes", argv[1], CHAIN_OFFSET);
-	payload_off = CHAIN_OFFSET + (android_n + 15) / 16 * 16;
-	total = CHAIN_OFFSET + linux_size > payload_off + pay_n ? CHAIN_OFFSET + linux_size : payload_off + pay_n;
-	blob_n = payload_off + pay_n;
-	if (!(blob = calloc(1, blob_n)))
-		die("out of memory");
-	memcpy(blob, prog, prog_n);
-	put64(blob + 0x10, (total + 0xfffff) & ~(uint64_t)0xfffff);
-	put64(blob + 0x28, android_n);
-	put64(blob + 0x30, payload_off);
-	memcpy(blob + CHAIN_OFFSET, android, android_n);
-	memcpy(blob + payload_off, pay, pay_n);
+
+	if (no_android) {
+		/* The loader and the payload alone in the kernel section, as rosemary's stock image has no
+		 * room for Android's kernel as well: res2 stays 0 (nothing to chain into), res3 points at
+		 * the payload right behind the loader's CHAIN_OFFSET window. The loader must be built to
+		 * start XNU without Android (MENU_DEFAULT_XNU). The stock ramdisk and DTB are left alone. */
+		payload_off = CHAIN_OFFSET;
+		blob_n = payload_off + pay_n;
+		if (!(blob = calloc(1, blob_n)))
+			die("out of memory");
+		memcpy(blob, prog, prog_n);
+		put64(blob + 0x10, (blob_n + 0xfffff) & ~(uint64_t)0xfffff);
+		put64(blob + 0x28, 0);
+		put64(blob + 0x30, payload_off);
+		memcpy(blob + payload_off, pay, pay_n);
+	} else {
+		if (parts[0][0] == 0x1f && parts[0][1] == 0x8b) {
+			img = gunzip(parts[0], ksize, &img_n);
+		} else {
+			img = (uint8_t *)parts[0];
+			img_n = ksize;
+		}
+		if (img_n < 0x40 || memcmp(img + 0x38, "ARM\x64", 4))
+			die("%s: the kernel is not an arm64 Image", boot);
+
+		/* a loader is in front already: the Android Image is the one at CHAIN_OFFSET, res2 (0x28) its length */
+		android = img; android_n = img_n;
+		if (le64(img + 0x28)) {
+			android_n = le64(img + 0x28);
+			if (img_n < CHAIN_OFFSET + android_n || memcmp(img + CHAIN_OFFSET + 0x38, "ARM\x64", 4))
+				die("%s: a chained kernel without the Android Image inside", boot);
+			android = img + CHAIN_OFFSET;
+			already = 1;
+			printf("chain: %s already carries a loader; chained again from its Android Image\n", boot);
+		}
+		linux_size = le64(android + 0x10);
+
+		payload_off = CHAIN_OFFSET + (android_n + 15) / 16 * 16;
+		total = CHAIN_OFFSET + linux_size > payload_off + pay_n ? CHAIN_OFFSET + linux_size : payload_off + pay_n;
+		blob_n = payload_off + pay_n;
+		if (!(blob = calloc(1, blob_n)))
+			die("out of memory");
+		memcpy(blob, prog, prog_n);
+		put64(blob + 0x10, (total + 0xfffff) & ~(uint64_t)0xfffff);
+		put64(blob + 0x28, android_n);
+		put64(blob + 0x30, payload_off);
+		memcpy(blob + CHAIN_OFFSET, android, android_n);
+		memcpy(blob + payload_off, pay, pay_n);
+	}
 	gz = gzip9(blob, blob_n, &gz_n);
 
 	off = page + pages(gz_n, page);
@@ -593,7 +620,7 @@ int chain(int argc, char **argv)
 	memset(outbuf + 576, 0, 32);
 	sha1_final(&id, outbuf + 576);
 
-	if (backup && android != img) {
+	if (backup && already) {
 		printf("chain: no backup: %s carries a loader already\n", boot);
 	} else if (backup) {
 		int b = open(backup, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -607,7 +634,11 @@ int chain(int argc, char **argv)
 	if (!out_path)
 		out_path = boot;
 	fd = open_dev(out_path, out_path == boot ? O_RDWR : O_RDWR | O_CREAT | O_TRUNC);
-	printf("chain: loader %zu, Image %llu, payload %zu bytes\n", prog_n, (unsigned long long)android_n, pay_n);
+	if (no_android)
+		printf("chain: loader %zu, payload %zu bytes, no Android kernel\n", prog_n, pay_n);
+	else
+		printf("chain: loader %zu, Image %llu, payload %zu bytes\n", prog_n,
+		    (unsigned long long)android_n, pay_n);
 	write_back(fd, out_path, outbuf, off, 0);
 	if (n > off) {
 		write_back(fd, out_path, d + off, n - off, off);
@@ -771,6 +802,6 @@ int main(int argc, char **argv)
 			"       mapple-install put DEV REGION|OFFSET FILE\n"
 			"       mapple-install save DEV NAME FILE\n"
 			"       mapple-install ilifw FIRMWARE OUT\n"
-			"       mapple-install chain BOOT LOADER PAYLOAD [--backup FILE] [--out FILE]\n");
+			"       mapple-install chain BOOT LOADER PAYLOAD [--no-android] [--backup FILE] [--out FILE]\n");
 	return 2;
 }

@@ -39,4 +39,8 @@ cp "$CI/build-rosemary.sh" "$TREE/mapple/loader/shim/build-rosemary.sh"
 chmod +x "$TREE/mapple/loader/shim/build-rosemary.sh"
 cp "$ROOT/mapple/loader/shim/console.h" "$TREE/mapple/loader/shim/console.h"
 python3 "$CI/mkfont.py" "$TREE/mapple/loader/mtk/loader/font8x16.h"
+# Upstream is reset above, so these two small patches are re-applied each run. They fail
+# loudly when the upstream text they know has moved.
+python3 "$CI/patch-loader.py" "$TREE/mapple/loader/mtk/loader/mtkloader.c"
+python3 "$CI/patch-mka.py" "$TREE/build/mapple/core/mka.sh"
 echo "tree: $TREE"
