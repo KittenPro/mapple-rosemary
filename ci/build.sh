@@ -44,10 +44,11 @@ zig cc -target aarch64-linux-musl -static -O2 -s -I"$z" \
 	-o "$OUT/mapple-install"
 # The same code for this host: the chain and its AVB checks can be tested against a stock
 # boot image without a phone, a Mac or zig's target libc.
+# The zlib sources above are linked in, so no system -lz is needed.
 cc -O2 -I"$z" \
 	"$z/adler32.c" "$z/crc32.c" "$z/deflate.c" "$z/inflate.c" "$z/inffast.c" \
 	"$z/inftrees.c" "$z/trees.c" "$z/zutil.c" \
 	"$TREE/build/mapple/installer/mapple-install.c" \
-	-o "$OUT/mapple-install-host" -lz
+	-o "$OUT/mapple-install-host"
 
 ls -l "$OUT"

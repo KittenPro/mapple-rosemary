@@ -32,8 +32,8 @@ Open Mapple for the Redmi Note 10S (rosemary, MediaTek Helio G95 / MT6785).
   nodes. The RAM and framebuffer values are the ones HakiOS's loader used, not values read
   back from this phone under Open Mapple.
 - No `xnusys` partition has been carved yet.
-- GitHub's `macos-15` runner has no Xcode 15.4 and no KDK 13.5, so the old macOS kernel job
-  remains red. The Linux path above is the one that works.
+- Upstream `mka` still wants Xcode 15.4 and KDK 13.5; the macOS kernel job has been replaced
+  by a Linux host job. The kernel is built locally with `ci/linux/kernel.sh`.
 
 ## The kernel on Linux
 

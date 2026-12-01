@@ -54,8 +54,9 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
 4. **Unverified device data.** Touch (BRIEF says Goodix GT9885; HakiOS's loader says
    GT9886-family; the MT6781 loader's path is ILI7807S), PMIC (MT6359 vs the common MT6358
    code), framebuffer layer and the exact DRAM carve need a boot log from this phone.
-5. **macOS CI still red.** `mka` needs Xcode 15.4 + KDK 13.5; `macos-15` has neither. The
-   Linux kernel path replaces it; the macOS workflow has not been removed.
+5. **CI is host-only.** The old `macos-15` kernel job could never pass: `mka` needs Xcode
+   15.4 + KDK 13.5. The workflow now builds the loader, shim and installer on Ubuntu; the
+   kernel is built by `ci/linux/kernel.sh` with a local `xnu-deps`.
 
 ## Device.conf decisions
 
