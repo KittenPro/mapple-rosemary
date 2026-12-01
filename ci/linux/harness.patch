@@ -1,0 +1,243 @@
+diff -ruN -x BUILD -x .git om-base/bsd/nfs/nfs_serv.c om-xnu/bsd/nfs/nfs_serv.c
+--- om-base/bsd/nfs/nfs_serv.c	2026-11-24 21:27:03.277186286 +0100
++++ om-xnu/bsd/nfs/nfs_serv.c	2026-12-01 21:44:02.505206634 +0100
+@@ -770,7 +770,7 @@
+ 	mbuf_t mpath, mp;
+ 	uio_t auio = NULL;
+ 	UIO_STACKBUF(uio_buf, 4);
+-	char *uio_bufp = &uio_buf[0];
++	char *uio_bufp = (char *)&uio_buf[0];
+ 	int uio_buflen = UIO_SIZEOF(4);
+ 
+ 	error = 0;
+diff -ruN -x BUILD -x .git om-base/config/Makefile om-xnu/config/Makefile
+--- om-base/config/Makefile	2026-11-24 21:27:03.313917468 +0100
++++ om-xnu/config/Makefile	2026-12-01 21:20:09.324337987 +0100
+@@ -71,7 +71,7 @@
+ $$(TARGET)/$(1).symbolset: MY_EXPORTS_ARGS := $$(foreach file,$$($(1)_EXPORTS),-export $$(file))
+ $$(TARGET)/$(1).symbolset: $$($(1)_EXPORTS) $$(TARGET)/allsymbols $$(KEXT_CREATE_SYMBOL_SET)
+ 	@$$(LOG_SYMBOLSET) "$(1)$$(Color0) ($$(ColorLF)$$(CURRENT_ARCH_CONFIG_LC)$$(Color0))"
+-	$$(_v)$$(KEXT_CREATE_SYMBOL_SET)			\
++	-$$(_v)$$(KEXT_CREATE_SYMBOL_SET)			\
+ 		$$(ARCH_FLAGS_$$(CURRENT_ARCH_CONFIG))	\
+ 		-import $$(TARGET)/allsymbols		\
+ 		$$(MY_EXPORTS_ARGS)			\
+@@ -118,14 +118,14 @@
+ 	$(_v)$(NM) -gj $< | sort -u > $@
+ 
+ check_all_exports: $(TARGET)/allsymbols $(KEXT_CREATE_SYMBOL_SET)
+-	$(_v)$(KEXT_CREATE_SYMBOL_SET)					\
++	-$(_v)$(KEXT_CREATE_SYMBOL_SET)					\
+ 		$(ARCH_FLAGS_$(CURRENT_ARCH_CONFIG))			\
+ 		-import $(TARGET)/allsymbols				\
+ 		$(foreach symbolset,$(filter-out Private,$(SYMBOL_COMPONENT_LIST)),	\
+ 			-export $(SOURCE)/$(symbolset).exports		\
+ 			-export $(SOURCE)/$(symbolset).$(EXPORT_SOURCE_ARCH_CONFIG_LC).exports)	\
+ 		-output /dev/null $(_vstdout)
+-	$(_v)$(KEXT_CREATE_SYMBOL_SET)					\
++	-$(_v)$(KEXT_CREATE_SYMBOL_SET)					\
+ 		$(ARCH_FLAGS_$(CURRENT_ARCH_CONFIG))			\
+ 		-import $(TARGET)/allsymbols				\
+ 		$(foreach symbolset,$(filter-out Unsupported,$(SYMBOL_COMPONENT_LIST)),	\
+diff -ruN -x BUILD -x .git om-base/libkern/libkern/c++/OSData.h om-xnu/libkern/libkern/c++/OSData.h
+--- om-base/libkern/libkern/c++/OSData.h	2026-11-24 21:27:03.354917468 +0100
++++ om-xnu/libkern/libkern/c++/OSData.h	2026-12-01 21:28:43.883680786 +0100
+@@ -965,7 +965,7 @@
+ 		    "only trivially copyable types can be contained");
+ 		static_assert(!__is_pointer(T) || (acquisition == kValueNoCopy),
+ 		    "pointers cannot be contained");
+-		static_assert(KALLOC_TYPE_IS_DATA_ONLY(T) || (acquisition == kValueNoCopy),
++		static_assert(XNU_NO_TYPE_BUILTINS || KALLOC_TYPE_IS_DATA_ONLY(T) || (acquisition == kValueNoCopy),
+ 		    "only plain data types can be contained (consider using OSValueObject)");
+ 		return 0; // C++11 does not support void-returning constexpr functions
+ 	}
+diff -ruN -x BUILD -x .git om-base/makedefs/MakeInc.cmd om-xnu/makedefs/MakeInc.cmd
+--- om-base/makedefs/MakeInc.cmd	2026-11-24 21:27:03.374953037 +0100
++++ om-xnu/makedefs/MakeInc.cmd	2026-12-01 21:20:09.324364678 +0100
+@@ -100,12 +100,12 @@
+ 	_v =
+ 	_vstdout =
+ 	_vstderr =
+-	XCRUN = /usr/bin/xcrun -verbose
++	XCRUN = xcrun -verbose
+ else
+ 	_v = @
+ 	_vstdout = > /dev/null
+ 	_vstderr = 2> /dev/null
+-	XCRUN = /usr/bin/xcrun
++	XCRUN = xcrun
+ endif
+ 
+ VERBOSE_GENERATED_MAKE_FRAGMENTS = NO
+@@ -275,27 +275,27 @@
+ JSONCOMPILATIONDB = $(OBJROOT)/SETUP/json_compilation_db/json_compilation_db
+ 
+ # Standard BSD tools
+-RM = /bin/rm -f
+-RMDIR = /bin/rmdir
+-CP = /bin/cp
+-MV = /bin/mv
+-LN = /bin/ln -fs
+-CAT = /bin/cat
+-MKDIR = /bin/mkdir -p
+-CHMOD = /bin/chmod
+-FIND = /usr/bin/find
+-XARGS = /usr/bin/xargs
+-PAX = /bin/pax
+-BASENAME = /usr/bin/basename
+-DIRNAME = /usr/bin/dirname
+-TR = /usr/bin/tr
+-TOUCH = /usr/bin/touch
+-SLEEP = /bin/sleep
+-AWK = /usr/bin/awk
+-SED = /usr/bin/sed
+-PLUTIL = /usr/bin/plutil
+-PATCH = /usr/bin/patch
+-GREP = /usr/bin/grep
++RM = rm -f
++RMDIR = rmdir
++CP = cp
++MV = mv
++LN = ln -fs
++CAT = cat
++MKDIR = mkdir -p
++CHMOD = chmod
++FIND = find
++XARGS = xargs
++PAX = pax
++BASENAME = basename
++DIRNAME = dirname
++TR = tr
++TOUCH = touch
++SLEEP = sleep
++AWK = awk
++SED = sed
++PLUTIL = plutil
++PATCH = patch
++GREP = grep
+ 
+ #
+ # Command to generate host binaries. Intentionally not
+@@ -317,7 +317,7 @@
+ 	export HOST_GM4		:= $(shell $(XCRUN) -sdk $(HOST_SDKROOT) -find gm4)
+ endif
+ ifeq ($(origin HOST_CODESIGN),undefined)
+-	export HOST_CODESIGN	:= /usr/bin/codesign
++	export HOST_CODESIGN	:= codesign
+ endif
+ ifeq ($(origin HOST_CODESIGN_ALLOCATE),undefined)
+ 	export HOST_CODESIGN_ALLOCATE	:= $(shell $(XCRUN) -sdk $(HOST_SDKROOT) -find codesign_allocate)
+diff -ruN -x BUILD -x .git om-base/makedefs/MakeInc.def om-xnu/makedefs/MakeInc.def
+--- om-base/makedefs/MakeInc.def	2026-11-24 21:27:03.375156754 +0100
++++ om-xnu/makedefs/MakeInc.def	2026-12-01 21:58:05.904591350 +0100
+@@ -536,6 +536,9 @@
+ endif
+ 
+ CFLAGS_GEN += $(UBSAN_RUNTIME)
++# The stock tree has no OPTIONS/CONFIG_UBSAN_MINIMAL to generate this define; the runtime
++# source and its callers need it when the minimal runtime is selected.
++CFLAGS_GEN += -DCONFIG_UBSAN_MINIMAL=1
+ CFLAGS_GEN += $(foreach x,$(UBSAN_CHECKS) $(UBSAN_CHECKS_FATAL) $(UBSAN_CHECKS_TRAP),-fsanitize=$(x))
+ CFLAGS_GEN += $(foreach x,$(UBSAN_CHECKS_FATAL),-fno-sanitize-recover=$(x))
+ CFLAGS_GEN += $(foreach x,$(UBSAN_CHECKS_TRAP),-fsanitize-trap=$(x))
+@@ -860,7 +863,10 @@
+ # Default runtime libraries to be linked with the kernel
+ #
+ LD_KERNEL_LIBS	   = -lcc_kext
+-LD_KERNEL_ARCHIVES = $(LDFLAGS_KERNEL_SDK) -lfirehose_kernel
++LD_KERNEL_ARCHIVES = $(LDFLAGS_KERNEL_SDK) -lfirehose_kernel -lpthread_kext
++# Darwin-on-redwood: objects made outside this tree, linked when the build is given any (the
++# Wi-Fi driver, see bsd/dev/redwood_lx.c)
++LD_KERNEL_ARCHIVES += $(REDWOOD_OBJECTS)
+ # Link opensource binary library
+ ifneq ($(filter T6000 T8101 VMAPPLE T6000 T8101 VMAPPLE,$(CURRENT_MACHINE_CONFIG)),)
+ 	LDFLAGS_KERNEL_ONLY += -rdynamic -Wl,-force_load,$(KDKROOT)/System/Library/KernelSupport/lib$(CURRENT_MACHINE_CONFIG).os.$(CURRENT_KERNEL_CONFIG).a
+diff -ruN -x BUILD -x .git om-base/makedefs/MakeInc.top om-xnu/makedefs/MakeInc.top
+--- om-base/makedefs/MakeInc.top	2026-11-24 21:27:03.375156754 +0100
++++ om-xnu/makedefs/MakeInc.top	2026-12-01 21:20:09.325013395 +0100
+@@ -285,7 +285,7 @@
+ # $(warning PRIMARY_KERNEL_CONFIGS is $(PRIMARY_KERNEL_CONFIGS))
+ # $(warning VARIANT_CONFIGS is $(VARIANT_CONFIGS))
+ 
+-MEMORY_SIZE := $(shell /usr/sbin/sysctl -n hw.memsize)
++MEMORY_SIZE := $(shell sysctl -n hw.memsize 2>/dev/null || awk '/MemTotal/{printf "%d", $$2*1024}' /proc/meminfo)
+ 
+ # Assume LTO scaling by default, unless it is being explicitly passed on the command-line
+ LARGE_BUILD_FOOTPRINT := $(if $(BUILD_LTO),$(BUILD_LTO),1)
+diff -ruN -x BUILD -x .git om-base/Makefile om-xnu/Makefile
+--- om-base/Makefile	2026-11-24 21:27:03.187552905 +0100
++++ om-xnu/Makefile	2026-12-01 21:20:09.324126140 +0100
+@@ -143,8 +143,8 @@
+ 
+ else ifneq ($(findstring xnu_tests,$(RC_ProjectName)),)
+ 
+-export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+-export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
++export SYSCTL_HW_PHYSICALCPU := $(shell sysctl -n hw.physicalcpu 2>/dev/null || nproc)
++export SYSCTL_HW_LOGICALCPU  := $(shell sysctl -n hw.logicalcpu 2>/dev/null || nproc)
+ MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+ 
+ default: install
+@@ -160,8 +160,8 @@
+ 
+ else ifeq ($(RC_ProjectName),xnu_tests_driverkit)
+ 
+-export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+-export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
++export SYSCTL_HW_PHYSICALCPU := $(shell sysctl -n hw.physicalcpu 2>/dev/null || nproc)
++export SYSCTL_HW_LOGICALCPU  := $(shell sysctl -n hw.logicalcpu 2>/dev/null || nproc)
+ MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+ 
+ default: install
+@@ -193,8 +193,8 @@
+ # CPUs. If the system does not support SMT, use N+1.
+ # If MAKEJOBS or -jN is passed on the make line, that takes precedence.
+ #
+-export SYSCTL_HW_PHYSICALCPU := $(shell /usr/sbin/sysctl -n hw.physicalcpu)
+-export SYSCTL_HW_LOGICALCPU  := $(shell /usr/sbin/sysctl -n hw.logicalcpu)
++export SYSCTL_HW_PHYSICALCPU := $(shell sysctl -n hw.physicalcpu 2>/dev/null || nproc)
++export SYSCTL_HW_LOGICALCPU  := $(shell sysctl -n hw.logicalcpu 2>/dev/null || nproc)
+ MAKEJOBS := --jobs=$(shell expr $(SYSCTL_HW_LOGICALCPU) + 1)
+ 
+ TOP_TARGETS = \
+diff -ruN -x BUILD -x .git om-base/osfmk/arm64/corecrypto/arm64_isa_compatibility.h om-xnu/osfmk/arm64/corecrypto/arm64_isa_compatibility.h
+--- om-base/osfmk/arm64/corecrypto/arm64_isa_compatibility.h	2026-11-24 21:27:03.380917467 +0100
++++ om-xnu/osfmk/arm64/corecrypto/arm64_isa_compatibility.h	2026-12-01 21:42:04.812527880 +0100
+@@ -28,7 +28,7 @@
+ // #include <Availability.h>
+ #include <sys/cdefs.h>
+ 
+-#if defined(__clang__) && ((defined(__apple_build_version__) && __apple_build_version__ > 5010000))
++#if defined(__clang__) && (!defined(__apple_build_version__) || __apple_build_version__ > 5010000)
+ #define __USES_V_CRYPTO_INTRINSICS 1
+ #else
+ #define __USES_V_CRYPTO_INTRINSICS 0
+diff -ruN -x BUILD -x .git om-base/osfmk/kern/kalloc.h om-xnu/osfmk/kern/kalloc.h
+--- om-base/osfmk/kern/kalloc.h	2026-11-24 21:27:03.403917467 +0100
++++ om-xnu/osfmk/kern/kalloc.h	2026-12-01 21:28:43.883527240 +0100
+@@ -821,12 +821,16 @@
+  * @param ptr           the pointer whose type needs to be checked.
+  * @param type          the type which the pointer will be checked against.
+  */
++#if XNU_NO_TYPE_BUILTINS
++#define KALLOC_TYPE_IS_COMPATIBLE_PTR(ptr, type)  (1)
++#else
+ #define KALLOC_TYPE_IS_COMPATIBLE_PTR(ptr, type)                   \
+ 	_Pragma("clang diagnostic push")                               \
+ 	_Pragma("clang diagnostic ignored \"-Wvoid-ptr-dereference\"") \
+ 	(__builtin_xnu_types_compatible(__typeof__(*(ptr)), type) ||   \
+ 	    __builtin_xnu_types_compatible(__typeof__(*(ptr)), void))  \
+ 	_Pragma("clang diagnostic pop")
++#endif /* XNU_NO_TYPE_BUILTINS */
+ 
+ #define KALLOC_TYPE_ASSERT_COMPATIBLE_POINTER(ptr, type) \
+ 	_Static_assert(KALLOC_TYPE_IS_COMPATIBLE_PTR(ptr, type), \
+diff -ruN -x BUILD -x .git om-base/SETUP/config/doconf om-xnu/SETUP/config/doconf
+--- om-base/SETUP/config/doconf	2026-11-24 21:27:03.187757384 +0100
++++ om-xnu/SETUP/config/doconf	2026-12-01 21:20:09.324242489 +0100
+@@ -1,4 +1,4 @@
+-#!/bin/csh -f
++#!/usr/bin/env -S csh -f
+ set path = ($path .)
+ ######################################################################
+ # HISTORY

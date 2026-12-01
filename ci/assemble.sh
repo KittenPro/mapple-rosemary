@@ -33,6 +33,11 @@ cp -a "$ROOT/device/xiaomi/rosemary" "$TREE/device/xiaomi/rosemary"
 rm -rf "$TREE/device/xiaomi/rosemary/.git"
 cp -a "$ROOT/kernel/mediatek/mt6785" "$TREE/kernel/mediatek/mt6785"
 rm -rf "$TREE/kernel/mediatek/mt6785/.git"
+# mka overlays a SoC layer with `git ls-files`; this layer comes from the port,
+# not from a remote, so give the build tree an index to list. No commit is made.
+(cd "$TREE/kernel/mediatek/mt6785" && git init -q && git add .)
+# The machine config is common's, not part of the iokit/osfmk overlay.
+cp "$ROOT/kernel/mediatek/mt6785/config/MASTER.arm64.mt6785" "$TREE/kernel/mediatek/common/config/MASTER.arm64.mt6785"
 cp "$ROOT/build/mapple/tools/soc/mt6785.py" "$TREE/build/mapple/tools/soc/mt6785.py"
 cp "$ROOT/build/mapple/installer/mapple-install.c" "$TREE/build/mapple/installer/mapple-install.c"
 cp "$CI/build-rosemary.sh" "$TREE/mapple/loader/shim/build-rosemary.sh"
@@ -41,6 +46,7 @@ cp "$ROOT/mapple/loader/shim/console.h" "$TREE/mapple/loader/shim/console.h"
 python3 "$CI/mkfont.py" "$TREE/mapple/loader/mtk/loader/font8x16.h"
 # Upstream is reset above, so these two small patches are re-applied each run. They fail
 # loudly when the upstream text they know has moved.
-python3 "$CI/patch-loader.py" "$TREE/mapple/loader/mtk/loader/mtkloader.c"
+python3 "$CI/patch-loader.py" "$TREE/mapple/loader/mtk/loader"
 python3 "$CI/patch-mka.py" "$TREE/build/mapple/core/mka.sh"
+python3 "$CI/patch-kernel.py" "$TREE/kernel/mediatek/common"
 echo "tree: $TREE"

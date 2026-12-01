@@ -10,14 +10,16 @@ bash "$CI/assemble.sh" "$TREE"
 mkdir -p "$OUT"
 export LLD="${LLD:-ld.lld}"
 
-echo "== loader (MT6781 smoke build; the MT6785 paths do not exist yet) =="
+echo "== loader (MT6781 and MT6785) =="
 (
 	cd "$TREE/mapple/loader/mtk/loader"
-	# The guard in mtkloader.c refuses SOC_MT6785. Build the MT6781 loader that does exist,
-	# and name it so nobody mistakes it for a rosemary binary.
-	printf 'CONFIG_SOC="mt6781"\n' > "$TREE/mapple/loader/.config"
-	TOUCH_IMG=none LLD="$LLD" ./build.sh -DXNU_SHIM=1 -DMENU_DEFAULT_XNU=1 -DROOT_ROOM_MIB=0 -fno-stack-protector
-	cp mtkloader.bin "$OUT/mtkloader-mt6781.bin"
+	# The same source now has both SoC branches: the MT6781 one is the reference, the
+	# MT6785 one changes the DRAM window and the display map (ci/patch-loader.py).
+	for soc in mt6781 mt6785; do
+		printf 'CONFIG_SOC="%s"\n' "$soc" > "$TREE/mapple/loader/.config"
+		TOUCH_IMG=none LLD="$LLD" ./build.sh -DXNU_SHIM=1 -DMENU_DEFAULT_XNU=1 -DROOT_ROOM_MIB=0 -fno-stack-protector >/dev/null
+		cp mtkloader.bin "$OUT/mtkloader-$soc.bin"
+	done
 )
 
 echo "== shim =="

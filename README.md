@@ -4,48 +4,70 @@ Open Mapple for the Redmi Note 10S (rosemary, MediaTek Helio G95 / MT6785).
 
 ## What works today
 
-- `ci/assemble.sh` lays an Open Mapple tree over the upstream repositories.
-- `ci/build.sh` builds the loader, the shim and `mapple-install` on Linux. The loader it
-  builds is **the MT6781 loader**, named `mtkloader-mt6781.bin`: the MT6785 paths do not
-  exist yet and `mtkloader.c` refuses `SOC_MT6785` rather than produce a wrong binary.
-- `mapple-install chain ... --no-android` makes a **solo** boot image: the loader and the
-  XNU payload, no Android kernel and no Android ramdisk, with the stock DTB and the stock
-  AVB tail. A 15 MiB synthetic payload fits with room to spare (33,443,840 bytes of
-  sections before the embedded vbmeta at 0x2271000); the tail and vbmeta stay byte-identical.
+- `ci/assemble.sh` lays an Open Mapple tree over the upstream repositories and applies the
+  rosemary overlay: the device repository, the MT6785 kernel layer, the installer, the SoC
+  addresses and four small source patches.
+- `ci/build.sh` builds both loaders (`mtkloader-mt6781.bin`, `mtkloader-mt6785.bin`), the
+  shim and a static `mapple-install` on Linux.
+- `ci/linux/kernel.sh` builds **XNU itself on Linux**, without Xcode, a KDK or
+  `darwin-xnu-build`, for both `MT6781` and `MT6785`. It uses a prepared HakiOS-style
+  `xnu-deps` directory (host clang wrapper, theos cctools, `iig`/`mig` stubs and the
+  iPhoneOS 16.5 SDK). See `ci/linux/README.md`.
+- `mapple-install chain ... --no-android` makes a **solo** boot image: the MT6785 loader and
+  a real 16,126,136-byte `xnup.bin` (MT6785 kernel + ADT + shim), no Android kernel, with the
+  stock ramdisk/DTB and the stock AVB tail. The sections end at 23,580,672; the embedded
+  vbmeta at 0x2271000 and the AVB footer stay byte-identical.
 
 ## What does not work yet
 
-- The kernel has no MT6785 machine target. `MACHINE_CONFIG=MT6781` with `SOC=mt6785`
-  overlays the empty `kernel/mediatek/mt6785` layer and cannot link the MT6781-only
-  sources in `osfmk/conf/files.arm64`.
-- GitHub's `macos-15` runner has no Xcode 15.4 and no KDK 13.5, which upstream `mka`
-  requires. The kernel job is therefore not green, and a hosted runner cannot make it
-  green without Apple Developer assets.
-- The device's touch controller, PMIC, RAM window and framebuffer are not verified under
-  Open Mapple. `device.conf` says `gpu none` because the common Metal driver targets the
-  Mali-G57, not rosemary's Mali-G76 MC4.
+- The MT6785 kernel's cpufreq, audio AFE, SCP, camera and GPU entry points are **stubs**:
+  they answer every common-tree call without touching hardware. UFS, display, GIC and UART
+  are the common MediaTek code. A kernel builds and links, but it has not been booted on the
+  phone.
+- The MT6785 loader branch changes the DRAM window (0xc1000000 + 0xfcf00000) and the display
+  map (LK framebuffer 0x7bd20000, OVL0 0x14008000, mutex 0x14016020). UFS, pstore and the
+  parked-core path still use the MT6781 code; the touch controller (Goodix) and MT6359 key
+  path are not ported.
+- `device/xiaomi/rosemary/adt.py` still has an empty `devices()`: no keypad, PMIC or touch
+  nodes. The RAM and framebuffer values are the ones HakiOS's loader used, not values read
+  back from this phone under Open Mapple.
+- No `xnusys` partition has been carved yet.
+- GitHub's `macos-15` runner has no Xcode 15.4 and no KDK 13.5, so the old macOS kernel job
+  remains red. The Linux path above is the one that works.
 
-## The Linux and macOS split
+## The kernel on Linux
 
-Linux builds everything that does not need Xcode: the loader, the shim, the installer and,
-with a ported harness, XNU itself. Upstream `mka` stops at its Xcode 15.4 check before any
-step, so this repository does not pretend that `ci/build.sh` is `mka`.
+Upstream `mka` stops at its Xcode 15.4 check before any step. `ci/linux/kernel.sh` is a
+separate, reproducible path:
 
-The kernel path to choose is either a self-hosted macOS machine with Xcode 15.4 and
-KDK 13.5, or porting HakiOS's Linux XNU harness (`xnu-deps`: `iig` stubs and the
-iPhoneOS16.5 SDK) into Open Mapple. The second keeps the build on Linux and removes the
-Apple Developer dependency.
+```
+ci/assemble.sh
+XNU_DEPS=~/hakios-xnu-kernel/xnu-deps ci/linux/kernel.sh mt6785
+```
+
+It copies `kernel/mediatek/common`, overlays `kernel/mediatek/mt6785`, applies
+`ci/linux/harness.patch` (the non-Apple-clang fixes), adds the three compiler-rt/C++ stubs,
+and runs the XNU make with `MACHINE_CONFIGS=MT6785`. The result is
+`out/ci/kernel-mt6785`, a Mach-O arm64 `mach.development.mt6785` (15,975,232 bytes).
+
+The MT6785 machine config is `kernel/mediatek/mt6785/config/MASTER.arm64.mt6785`, with its
+flags and the `SUPPORTED_ARM64_MACHINE_CONFIGS` entry added by `ci/patch-kernel.py`. It keeps
+`ARM64_BOARD_CONFIG_MT6781` as the common tree's "MediaTek board" flag; a real MT6785 board
+definition is future work.
 
 ## Layout
 
 | path | what |
 | --- | --- |
-| `ci/assemble.sh` | clone upstream and apply the rosemary overlay and the two small patches |
-| `ci/build.sh` | Linux build of the MT6781 loader (smoke), shim and installer |
-| `ci/patch-loader.py` | the `SOC_MT6785` guard in `mtkloader.c` |
+| `ci/assemble.sh` | clone upstream and apply the rosemary overlay and the patches |
+| `ci/build.sh` | Linux build of both loaders, the shim and `mapple-install` |
+| `ci/linux/kernel.sh` | Linux XNU build for MT6781/MT6785 |
+| `ci/linux/harness.patch` | the stock-clang and no-Apple-runtime fixes |
+| `ci/patch-loader.py` | MT6785 DRAM window and display map in `mtkloader` |
+| `ci/patch-kernel.py` | the MT6785 machine config, `files.arm64` options and stubs |
 | `ci/patch-mka.py` | `device.conf`'s `chain solo` → `mapple-install chain --no-android` |
 | `device/xiaomi/rosemary/` | the phone's configuration and ADT inputs |
-| `kernel/mediatek/mt6785/` | the MT6785 kernel layer (skeleton) |
+| `kernel/mediatek/mt6785/` | the MT6785 kernel layer: machine config and stubs |
 | `build/mapple/installer/` | `mapple-install`, including the AVB-tail-preserving solo `chain` |
 | `build/mapple/tools/soc/mt6785.py` | MT6785 addresses for `mkadt.py` |
 

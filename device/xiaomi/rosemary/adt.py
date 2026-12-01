@@ -1,8 +1,10 @@
 # The Redmi Note 10S's device tree values, for build/mapple/tools/mkadt.py (with tools/soc/mt6785.py). Written by mapple-bringup from the
 # vendor's trees. Empty values are for you to fill: mkadt stops on one and names it.
 
-# RAM XNU gets: (base, size): start of the largest free range (16 KiB pages)
-RAM = (0xffe00000, 0xbe200000)
+# RAM XNU gets: (base, size): start of the largest free range (16 KiB pages).
+# Rosemary has 6 GB to 0x1c0000000; this is the window HakiOS's rosemary loader booted
+# (0xc1000000 + 0xfcf00000), and mtkloader.c's SOC_MT6785 branch uses the same pair.
+RAM = (0xc1000000, 0xfcf00000)
 # The live tree's framebuffer reservation is 0x7bd20000. The overlay engine scans layer 1 at
 # 0x7c716000, pitch 4352 (1088 pixels: LK rounds 1080 up to 32). The reservation is not the scan.
 FB = dict(base=0x7c716000, width=1080, height=2400, stride=4352)

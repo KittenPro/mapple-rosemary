@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Add the MT6785 (rosemary) machine config to the assembled Open Mapple tree.
+
+Applied to the upstream copy after ci/assemble.sh clones it, every run. The
+changes are deliberately small:
+
+  makedefs/MakeInc.def   MT6785 in the supported list and its flags
+  config/MASTER.arm64.mt6781   the option that keeps its five drivers
+  osfmk/conf/files.arm64       those five are config_mt6781, MT6785 has stubs
+  iokit/conf/files.arm64       the MT6781 JPEG/MDP/Scaler layer is config_mt6781
+
+The MT6785 flags also define ARM64_BOARD_CONFIG_MT6781: the common tree uses it
+as its generic "MediaTek board" flag in 65 files. A separate MT6785 board
+definition is future work, not a silent rename.
+"""
+import pathlib
+import sys
+
+ROOT = pathlib.Path(sys.argv[1])
+
+def edit(rel, pairs):
+    p = ROOT / rel
+    s = p.read_text()
+    for old, new in pairs:
+        if new in s:
+            continue
+        if old not in s:
+            sys.exit(f"{rel}: expected text not found:\n{old}")
+        s = s.replace(old, new, 1)
+    p.write_text(s)
+
+edit("makedefs/MakeInc.def", [
+    ("SUPPORTED_ARM64_MACHINE_CONFIGS = BCM2837 T6000 T8101 T8103 VMAPPLE MT6781\n",
+     "SUPPORTED_ARM64_MACHINE_CONFIGS = BCM2837 T6000 T8101 T8103 VMAPPLE MT6781 MT6785\n"),
+    ("MACHINE_FLAGS_ARM64_MT6781 = -DARM64_BOARD_CONFIG_MT6781                -march=armv8.2-a+crypto\n",
+     "MACHINE_FLAGS_ARM64_MT6781 = -DARM64_BOARD_CONFIG_MT6781                -march=armv8.2-a+crypto\n"
+     "# MT6785 (rosemary) is not a third board yet: the common tree spells the\n"
+     "# MediaTek family ARM64_BOARD_CONFIG_MT6781, so both defines are set.\n"
+     "MACHINE_FLAGS_ARM64_MT6785 = -DARM64_BOARD_CONFIG_MT6785 -DARM64_BOARD_CONFIG_MT6781 -march=armv8.2-a+crypto\n"),
+    ("# sweet's Cortex-A76/A55 have no pointer authentication: stay plain arm64\n"
+     "ifneq ($(CURRENT_MACHINE_CONFIG),MT6781)\n",
+     "# sweet's and rosemary's Cortex-A76/A55 have no pointer authentication: stay plain arm64\n"
+     "ifeq ($(filter MT6781 MT6785,$(CURRENT_MACHINE_CONFIG)),)\n"),
+])
+
+edit("config/MASTER.arm64.mt6781", [
+    # The sweet config that MT6781 was copied from omitted jetsam/freeze and
+    # the minimal UBSAN runtime. DEVELOPMENT builds instrument with
+    # -fsanitize-minimal-runtime and vm_compressor.c reads memorystatus_swap_all_apps,
+    # so without these the kernel does not compile or link.
+    ("#  VM_BASE =        [ vm_pressure_events memorystatus config_code_decryption encrypted_swap config_deferred_reclaim ]",
+     "#  VM_BASE =        [ vm_pressure_events jetsam freeze memorystatus config_code_decryption encrypted_swap config_deferred_reclaim ]"),
+    ("#  VM_DEV =         [ VM_BASE dynamic_codesigning pgzalloc ]",
+     "#  VM_DEV =         [ VM_BASE dynamic_codesigning ubsan_minimal pgzalloc ]"),
+    ("#  VM_DEBUG =       [ VM_BASE dynamic_codesigning pgzalloc ]",
+     "#  VM_DEBUG =       [ VM_BASE dynamic_codesigning ubsan_minimal pgzalloc ]"),
+    ("#  KERNEL_BASE =    [ arm64 config_pmap_ppl medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot nos_arm_asm nos_arm_pmap ]",
+     "#  KERNEL_BASE =    [ arm64 config_pmap_ppl medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot nos_arm_asm nos_arm_pmap config_mt6781 ]"),
+    ("options   CONFIG_KERNEL_TBI\t\t# <kernel_tbi>\n",
+     "options   CONFIG_KERNEL_TBI\t\t# <kernel_tbi>\n"
+     "# DEVELOPMENT carries the minimal UBSAN runtime; this builds its handlers.\n"
+     "options   CONFIG_UBSAN_MINIMAL\t\t# <ubsan_minimal>\n"
+     "# osfmk/conf/files.arm64 builds this machine's five MT6781 drivers only\n"
+     "# when this option is set; MT6785 uses its own stubs instead.\n"
+     "options   CONFIG_MT6781\t\t# <config_mt6781>\n"),
+])
+
+# MT6785's config is a copy of the MT6781 one; mark its own driver set.
+edit("config/MASTER.arm64.mt6785", [
+    ("#  KERNEL_BASE =    [ arm64 config_pmap_ppl medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot nos_arm_asm nos_arm_pmap ]",
+     "#  KERNEL_BASE =    [ arm64 config_pmap_ppl medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot nos_arm_asm nos_arm_pmap config_mt6785 ]"),
+])
+
+edit("osfmk/conf/files.arm64", [
+    ("osfmk/arm64/mt6781_cpufreq.c\tstandard\n", "osfmk/arm64/mt6781_cpufreq.c\toptional config_mt6781\n"),
+    ("osfmk/arm64/mtk_gpu_probe.c\tstandard\n", "osfmk/arm64/mtk_gpu_probe.c\toptional config_mt6781\n"),
+    ("osfmk/arm64/mt6781_afe.c\tstandard\n", "osfmk/arm64/mt6781_afe.c\toptional config_mt6781\n"),
+    ("osfmk/arm64/mt6781_scp.c\tstandard\n", "osfmk/arm64/mt6781_scp.c\toptional config_mt6781\n"),
+    ("osfmk/arm64/mt6781_cam.c\tstandard\n",
+     "osfmk/arm64/mt6781_cam.c\toptional config_mt6781\n"
+     "osfmk/arm64/mt6785_stubs.c\toptional config_mt6785\n"),
+])
+
+# The staged pthread provider and the built-in Apple HFS are enabled for the
+# MediaTek machine config by name. Both are wanted on rosemary too.
+edit("bsd/conf/Makefile.template", [
+    ("ifeq ($(CURRENT_MACHINE_CONFIG),MT6781)",
+     "ifneq ($(filter MT6781 MT6785,$(CURRENT_MACHINE_CONFIG)),)"),
+])
+# The same condition guards the BearSSL include path and object list.
+edit("libkern/conf/Makefile.template", [
+    ("ifeq ($(CURRENT_MACHINE_CONFIG),MT6781)",
+     "ifneq ($(filter MT6781 MT6785,$(CURRENT_MACHINE_CONFIG)),)"),
+])
+
+edit("iokit/conf/files.arm64", [
+    ("iokit/Kernel/arm/MTKScaler.cpp                                  optional iokitcpp\n",
+     "iokit/Kernel/arm/MTKScaler.cpp                                  optional iokitcpp config_mt6781\n"),
+    ("iokit/Kernel/arm/MTKMDP.cpp                                     optional iokitcpp\n",
+     "iokit/Kernel/arm/MTKMDP.cpp                                     optional iokitcpp config_mt6781\n"),
+    ("iokit/Kernel/arm/MTKJPEGHW.cpp                                  optional iokitcpp\n",
+     "iokit/Kernel/arm/MTKJPEGHW.cpp                                  optional iokitcpp config_mt6781\n"),
+    ("iokit/Kernel/arm/MTKJPEG.cpp                                    optional iokitcpp\n",
+     "iokit/Kernel/arm/MTKJPEG.cpp                                    optional iokitcpp config_mt6781\n"),
+])
+print("patch-kernel: MT6785 machine config")

@@ -1,40 +1,104 @@
 #!/usr/bin/env python3
-"""Make the upstream mtkloader refuse an MT6785 build until its paths exist.
+"""Teach the upstream mtkloader the MT6785 (rosemary) differences.
 
-ci/assemble.sh resets mapple/loader to upstream, so this is applied on every run instead of
-keeping a full copy of mtkloader.c here. The guard turns the old hardcoded
-`#define SOC_IS_MT6781 1` into an error for SOC_MT6785: a Linux build must not call the
-resulting binary a rosemary loader.
+The loader's UFS, pstore, park and core paths are the same MediaTek code the
+MT6781 build uses; what changes on rosemary is the free DRAM window and the
+display controller's addresses (plus, later, the Goodix touch controller).
+
+ci/assemble.sh resets mapple/loader to upstream, so this is applied on every
+run. A changed upstream block is an error, not a silent fallback.
 """
 import pathlib
 import sys
 
-OLD = """#define XNU_PHYS_BASE       0xc0000000ULL
+ROOT = pathlib.Path(sys.argv[1])
+
+LOADER = ROOT / "mtkloader.c"
+DBG = ROOT / "mtkdbg.h"
+
+OLD_GUARD = """/* XNU's view of memory: one contiguous range that nothing else (LK, Android, TEE, ATF, the
+ * framebuffer) uses; 0xc0000000-0xfe000000 is free DRAM on this board. */
+/* realme 8i (4 GB): the largest free range, up to dramc-rk0 at 0x13ffff000 (2 GB; DRAM ends at 0x140000000) */
+#define XNU_PHYS_BASE       0xc0000000ULL
 #define XNU_MEM_SIZE        0x7fffc000ULL
 #define DRAM_END_GB         5
 #define SOC_IS_MT6781       1
 """
 
-NEW = """#define XNU_PHYS_BASE       0xc0000000ULL
-#define XNU_MEM_SIZE        0x7fffc000ULL
-#define DRAM_END_GB         5
-/* The MT6781 paths below also carry the generic MediaTek UFS, display, pstore and core
- * selection code. MT6785 (rosemary) is not a third case yet: its memory window, display map,
- * PMIC and touch controller differ, so building it as an MT6781 loader would be a silent,
- * wrong binary. Define SOC_MT6785 only after those paths exist. */
+NEW_GUARD = """/* XNU's view of memory: one contiguous range that nothing else (LK, Android, TEE, ATF, the
+ * framebuffer) uses. The window differs per board; the rest of the MediaTek loader paths are
+ * shared. */
 #if defined(SOC_MT6781)
 #define SOC_IS_MT6781       1
+/* realme 8i (4 GB): the largest free range, up to dramc-rk0 at 0x13ffff000 (2 GB; DRAM ends at 0x140000000) */
+#define XNU_PHYS_BASE       0xc0000000ULL
+#define XNU_MEM_SIZE        0x7fffc000ULL
+#define DRAM_END_GB         5
 #elif defined(SOC_MT6785)
-#error "mtkloader: the MT6785 (rosemary) paths are not written yet; build the MT6781 loader for now"
+/* rosemary (6 GB): 0xc1000000 up to dramc-rk1 at 0x1bffff000 (4 GB; DRAM ends at 0x1c0000000) */
+#define SOC_IS_MT6785       1
+/* The MT6781 UFS, pstore, park and core paths are the generic MediaTek ones; rosemary uses
+ * them until an MT6785-specific difference is found. Touch is off (XNU_TOUCH_ILI=0). */
+#define SOC_IS_MT6781       1
+#define XNU_PHYS_BASE       0xc1000000ULL
+#define XNU_MEM_SIZE        0xfcf00000ULL
+#define DRAM_END_GB         7
 #else
-#error "mtkloader: define SOC_MT6781 (SOC_MT6785 is not ported yet)"
+#error "mtkloader: define SOC_MT6781 or SOC_MT6785"
 #endif
 """
 
-path = pathlib.Path(sys.argv[1])
-text = path.read_text()
-if NEW in text:
-    sys.exit(0)
-if OLD not in text:
-    sys.exit(f"{path}: the SOC_IS_MT6781 block is not the one this patch knows")
-path.write_text(text.replace(OLD, NEW, 1))
+OLD_DISPLAY = """/* LK's framebuffer (mblock "framebuffer"), and the OVL0 layer LK shows it on. */
+/* realme 8i: LK triple-buffers in its mblock, 0xa18000 apart, on layer 1 (mtkloader SOC_PROBE) */
+#define LK_FB_BASE           0x771b0000ULL
+#define LK_FB_SIZE           0x1e50000ULL
+#define LK_FB_PITCH          4320u      /* 1080 pixels, no padding */
+#define LK_FB_PITCH_MAX      8192u
+#define PANEL_W              1080u
+#define PANEL_H              2412u
+#define OVL_FB_LAYER         1
+
+#define DISP_MUTEX_EN        0x14001020ULL
+#define DISP_MUTEX_RUN       0x14001024ULL
+
+#define OVL0_BASE            0x14005000ULL
+"""
+
+NEW_DISPLAY = """/* LK's framebuffer (mblock "framebuffer"), and the OVL0 layer LK shows it on. */
+#define OVL_FB_LAYER         1
+#define LK_FB_PITCH_MAX      8192u
+
+#if defined(SOC_MT6785)
+/* rosemary: LK triple-buffers in its mblock on layer 1; 1080 pixels rounded up to 1088 */
+#define LK_FB_BASE           0x7bd20000ULL
+#define LK_FB_SIZE           0x22e0000ULL
+#define LK_FB_PITCH          4352u
+#define PANEL_W              1080u
+#define PANEL_H              2400u
+#define DISP_MUTEX_EN        0x14016020ULL
+#define DISP_MUTEX_RUN       0x14016024ULL
+#define OVL0_BASE            0x14008000ULL
+#else
+/* realme 8i: LK triple-buffers in its mblock, 0xa18000 apart, on layer 1 (mtkloader SOC_PROBE) */
+#define LK_FB_BASE           0x771b0000ULL
+#define LK_FB_SIZE           0x1e50000ULL
+#define LK_FB_PITCH          4320u      /* 1080 pixels, no padding */
+#define PANEL_W              1080u
+#define PANEL_H              2412u
+#define DISP_MUTEX_EN        0x14001020ULL
+#define DISP_MUTEX_RUN       0x14001024ULL
+#define OVL0_BASE            0x14005000ULL
+#endif
+"""
+
+def replace(path, old, new):
+    s = path.read_text()
+    if new in s:
+        return
+    if old not in s:
+        sys.exit(f"{path}: expected block not found:\n{old[:200]}")
+    path.write_text(s.replace(old, new, 1))
+
+replace(LOADER, OLD_GUARD, NEW_GUARD)
+replace(DBG, OLD_DISPLAY, NEW_DISPLAY)
+print("patch-loader: MT6785 memory window and display")
