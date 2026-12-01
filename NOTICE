@@ -10,7 +10,12 @@ Licences
   the Open Mapple repositories cloned by ci/assemble.sh  their own licences
   XNU                                                    Apple Public Source
                                                          License 2.0
+  ci/linux/harness.patch and generic_arm64_support.c     derived from HakiOS's
+                                                         xnu-deps (MIT/APSL);
+                                                         applied to XNU above
 
 Nothing of Apple's, nothing of Xiaomi's firmware and no phone image is kept
-here. The kernel layer is a skeleton: it describes where MT6785 drivers go, not
-a working port. See README.md for what has actually been built and run.
+here. The MT6785 kernel layer builds with the Linux harness but its cpufreq,
+audio, SCP, camera and GPU entry points are stubs; it has not been booted on
+the phone. See README.md and device/xiaomi/rosemary/docs/STATUS.md for what has
+actually been built and run.
