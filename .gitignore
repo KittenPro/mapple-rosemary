@@ -5,3 +5,4 @@ out/
 *.img
 fw-*/
 
+__pycache__/

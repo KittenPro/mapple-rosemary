@@ -35,13 +35,14 @@ NEW_GUARD = """/* XNU's view of memory: one contiguous range that nothing else (
 #define XNU_MEM_SIZE        0x7fffc000ULL
 #define DRAM_END_GB         5
 #elif defined(SOC_MT6785)
-/* rosemary (6 GB): 0xc1000000 up to dramc-rk1 at 0x1bffff000 (4 GB; DRAM ends at 0x1c0000000) */
+/* rosemary (6 GB): the largest free range the BRIEF's live tree leaves is 0xffe00000 up to
+ * 0x1be000000 (the top dramc-rk1 reservation is at 0x1bffff000). adt.py uses the same pair. */
 #define SOC_IS_MT6785       1
 /* The MT6781 UFS, pstore, park and core paths are the generic MediaTek ones; rosemary uses
  * them until an MT6785-specific difference is found. Touch is off (XNU_TOUCH_ILI=0). */
 #define SOC_IS_MT6781       1
-#define XNU_PHYS_BASE       0xc1000000ULL
-#define XNU_MEM_SIZE        0xfcf00000ULL
+#define XNU_PHYS_BASE       0xffe00000ULL
+#define XNU_MEM_SIZE        0xbe200000ULL
 #define DRAM_END_GB         7
 #else
 #error "mtkloader: define SOC_MT6781 or SOC_MT6785"

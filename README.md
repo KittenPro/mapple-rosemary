@@ -14,9 +14,12 @@ Open Mapple for the Redmi Note 10S (rosemary, MediaTek Helio G95 / MT6785).
   `xnu-deps` directory (host clang wrapper, theos cctools, `iig`/`mig` stubs and the
   iPhoneOS 16.5 SDK). See `ci/linux/README.md`.
 - `mapple-install chain ... --no-android` makes a **solo** boot image: the MT6785 loader and
-  a real 16,126,136-byte `xnup.bin` (MT6785 kernel + ADT + shim), no Android kernel, with the
-  stock ramdisk/DTB and the stock AVB tail. The sections end at 23,580,672; the embedded
-  vbmeta at 0x2271000 and the AVB footer stay byte-identical.
+  a real 16,128,808-byte `xnup.bin` (MT6785 kernel + spaced-style ADT + shim), no Android
+  kernel, with the stock ramdisk/DTB and the stock AVB tail. The sections end at 23,580,672;
+  the embedded vbmeta at 0x2271000 and the AVB footer stay byte-identical.
+- On the phone the loader reaches `Jumping to XNU`; the red screen after it is XNU's panic,
+  not a loader fault. The panic text is not readable yet (small/sheared console font); the
+  likely cause is the missing root filesystem in `xnusys`, as on HakiOS's first rosemary boot.
 
 ## What does not work yet
 

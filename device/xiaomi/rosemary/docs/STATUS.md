@@ -11,7 +11,7 @@ facts and their `file:line` references are in `BRIEF.md`; the driver match map i
 | `ci/build.sh` | `mtkloader-mt6781.bin` and `mtkloader-mt6785.bin` (32,664 B each), `shim.Image` (139,264 B), static `mapple-install` |
 | `ci/linux/kernel.sh mt6781` | `kernel-mt6781`, 16,074,200 B, Mach-O arm64 |
 | `ci/linux/kernel.sh mt6785` | `kernel-mt6785`, 15,975,232 B, Mach-O arm64 |
-| real solo image | MT6785 loader + 16,126,136-byte `xnup.bin`; sections end at 23,580,672; 43,528,192-byte stock tail kept; footer and vbmeta byte-identical |
+| real solo image | MT6785 loader + 16,128,808-byte `xnup.bin` (with the spaced-style ADT nodes); sections end at 23,580,672; 43,528,192-byte stock tail kept; footer and vbmeta byte-identical |
 | 15 MiB synthetic solo | sections end at 33,443,840; tail and vbmeta byte-identical |
 | 16 KiB synthetic solo | sections end at 35,831,808 (282,624 bytes of headroom) |
 | non-solo 1 MiB / 15 MiB | refused: the image would cross 0x2271000 |
@@ -33,9 +33,9 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
 
 ## What the MT6785 loader is
 
-- `ci/patch-loader.py` adds the rosemary DRAM window (0xc1000000 + 0xfcf00000, 7 GB) and the
-  display map (LK framebuffer 0x7bd20000, pitch 4352, 1080x2400, OVL0 0x14008000, mutex
-  0x14016020).
+- `ci/patch-loader.py` adds the rosemary DRAM window the BRIEF's live tree leaves
+  (0xffe00000 + 0xbe200000, ending at 0x1be000000) and the display map (LK framebuffer
+  0x7bd20000, pitch 4352, 1080x2400, OVL0 0x14008000, mutex 0x14016020).
 - The loader still defines `SOC_IS_MT6781` for MT6785, so the generic MediaTek UFS, pstore,
   park and core paths are compiled. Touch is off (`XNU_TOUCH_ILI=0`).
 - The touch controller (Goodix GT9886-family) and the MT6359 key path are not ported; the
@@ -43,14 +43,19 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
 
 ## Blockers, in order
 
-1. **No boot on hardware yet.** The MT6785 kernel is stubs; the loader's UFS/pstore and the
-   ADT's device nodes are unverified. Boot with `debug=0x8 serial=3` and a return timer
-   before enabling storage, display or input.
-2. **No `xnusys` partition.** `cmdline ... mp_ufsroot=xnusys` needs the 4 KiB-sector GPT carve
-   described in `../rosemary/docs/rosemary-bringup.md`. Do not use `single_cmdline`'s
-   `mp_ufsroot=userdata` unless wiping Android's data is intended.
-3. **The ADT has no device nodes.** `device/xiaomi/rosemary/adt.py`'s `devices()` is empty:
-   no keypad, PMIC or touch. `--ufs --audio --torch` add only the generic nodes.
+1. **XNU starts, then panics.** The loader reaches `Jumping to XNU` on the phone; the red
+   screen that follows is XNU's panic screen, not a loader fault. Its text is not readable
+   (the kernel's early console writes a small, sheared font). The likely panic is the missing
+   root filesystem, as on HakiOS's first rosemary boot, but that has not been confirmed. The
+   next run needs a readable panic: a loader return channel or a larger/cleaner console.
+2. **No root filesystem in `xnusys`.** The partition exists in the GPT (BRIEF), but no
+   Open Mapple root image has been written. `cmdline ... mp_ufsroot=xnusys` therefore has
+   nothing to mount. Build the root image with the user's IPSW before calling the panic a
+   kernel fault.
+3. **The ADT is only partly ported.** `adt.py` now has the spaced-style keypad, EINT,
+   PWRAP/PMIC/keys, GPIO and I2C3/I2C5 nodes. The Goodix touch, Mali-G76 GPU, CONNSYS WLAN
+   and the audio codec (MT6359 vs the common MT6358/MT6366 code) are still missing or
+   untested.
 4. **Unverified device data.** Touch (BRIEF says Goodix GT9885; HakiOS's loader says
    GT9886-family; the MT6781 loader's path is ILI7807S), PMIC (MT6359 vs the common MT6358
    code), framebuffer layer and the exact DRAM carve need a boot log from this phone.
@@ -71,11 +76,15 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
 
 ## Next
 
-1. Flash **`boot_b` only** with `out/ci`-built `solo-rosemary.img` after a chain run reports
-   the kept tail and the sections end before 0x2271000. Keep `backup/boot_b_stock.img`.
-2. Read the loader banner and the first XNU lines. If the loader hangs, the MT6781 UFS/pstore
-   paths are the first suspect; if XNU starts and panics, the ADT/RAM/CPU match is the first.
-3. Port the Goodix touch probe and MT6359 key path; then the real cpufreq/AFE/SCP/camera
-   drivers, one at a time, each with a boot log.
-4. Carve `xnusys` and boot with `emmc_root=1` (the HakiOS kernel reached that panic).
-5. Add real device nodes to `adt.py` as each driver is ported.
+1. Make the panic readable: the loader's return channel (`osfmk/arm64/loader_return.c` in
+   HakiOS's working tree) or a larger, non-sheared kernel console. One boot with the string
+   decides whether the kernel is healthy and only missing its root.
+2. Build the Open Mapple root image from the user's IPSW and write it to `xnusys`, then boot
+   with `mp_ufsroot=xnusys`. This is the HakiOS first-boot milestone applied to Open Mapple.
+3. Port the Goodix touch probe, the Mali-G76 GPU (the common driver targets the G57) and the
+   MT6359 audio path; add each node to `adt.py` only when its driver exists.
+4. Keep `backup/boot_b_stock.img` as the way back: every test flashes **`boot_b` only** and
+   restores it before reading pstore or booting Android.
+5. Compare each remaining difference with `device/realme/spaced`: the compatible strings,
+   the I2C/GPIO pins and the boot-arg set should be the same shape, with rosemary's
+   addresses only where the BRIEF says they differ.
