@@ -35,7 +35,9 @@ Open Mapple for the Redmi Note 10S (rosemary, MediaTek Helio G95 / MT6785).
 - `device/xiaomi/rosemary/adt.py` still has an empty `devices()`: no keypad, PMIC or touch
   nodes. The RAM and framebuffer values are the ones HakiOS's loader used, not values read
   back from this phone under Open Mapple.
-- No `xnusys` partition has been carved yet.
+- `xnusys` exists but holds HakiOS's APFS root. Open Mapple's root is a case-sensitive HFS+
+  image built on macOS from the user's IPSW; `.github/workflows/rootimage.yml` is the manual
+  build for it. Nothing writes that image to the phone automatically.
 - Upstream `mka` still wants Xcode 15.4 and KDK 13.5; the macOS kernel job has been replaced
   by a Linux host job. The kernel is built locally with `ci/linux/kernel.sh`.
 

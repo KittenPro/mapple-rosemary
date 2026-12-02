@@ -1,0 +1,57 @@
+name: rootimage
+
+# The Open Mapple root is a case-sensitive HFS+ image built from the user's own
+# iPhone X IPSW. It needs macOS (hdiutil, APFS) and sudo, so it cannot run on
+# the Linux host. Dispatch this by hand; it is never run on a push.
+#
+# The artifact is built from the pinned IPSW and kept for one day. It is not
+# committed to the repository and contains no phone data. Download it, then
+# write it to the xnusys partition only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "I own the pinned IPSW and want a root image built from it"
+        required: true
+        default: "no"
+
+jobs:
+  rootimage:
+    if: ${{ inputs.confirm == 'yes' }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: tree
+        run: ci/assemble.sh
+
+      - name: tools
+        run: brew install rsync
+
+      - name: IPSW
+        run: |
+          set -euo pipefail
+          conf=tree/vendor/mapple/config/common.conf
+          url=$(sed -n 's/^ipsw_url[[:space:]]*//p' "$conf" | head -1)
+          size=$(sed -n 's/^ipsw_size[[:space:]]*//p' "$conf" | head -1)
+          sum=$(sed -n 's/^ipsw_sha256[[:space:]]*//p' "$conf" | head -1)
+          echo "downloading $(basename "$url")"
+          curl -fL -C - -o "$RUNNER_TEMP/ipsw.ipsw" "$url"
+          [ "$(stat -f %z "$RUNNER_TEMP/ipsw.ipsw")" = "$size" ]
+          [ "$(shasum -a 256 "$RUNNER_TEMP/ipsw.ipsw" | cut -d' ' -f1)" = "$sum" ]
+
+      - name: root
+        run: |
+          set -euo pipefail
+          size=$(sed -n 's/^\troot_size\t//p' device/xiaomi/rosemary/device.conf | head -1)
+          sudo tree/build/mapple/tools/mkiosroot-macos.sh \
+            "$RUNNER_TEMP/ipsw.ipsw" "$RUNNER_TEMP/system.img" "$size" rosemary
+          gzip -1 "$RUNNER_TEMP/system.img"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rosemary-root
+          path: ${{ runner.temp }}/system.img.gz
+          retention-days: 1
