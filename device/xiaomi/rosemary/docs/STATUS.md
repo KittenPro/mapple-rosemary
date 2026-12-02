@@ -48,10 +48,12 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
    (the kernel's early console writes a small, sheared font). The likely panic is the missing
    root filesystem, as on HakiOS's first rosemary boot, but that has not been confirmed. The
    next run needs a readable panic: a loader return channel or a larger/cleaner console.
-2. **No root filesystem in `xnusys`.** The partition exists in the GPT (BRIEF), but no
-   Open Mapple root image has been written. `cmdline ... mp_ufsroot=xnusys` therefore has
-   nothing to mount. Build the root image with the user's IPSW before calling the panic a
-   kernel fault.
+2. **`xnusys` holds HakiOS's APFS root, not an Open Mapple one.** The partition exists
+   (BRIEF) and its first block is `NXSB` (APFS). Open Mapple's common tree has the staged
+   Apple OSS HFS, not APFS, so `mp_ufsroot=xnusys` cannot mount it; the red panic is the
+   expected root failure, not proof of a kernel fault. The spaced-style root is a case-
+   sensitive HFS+ image built by `tools/mkiosroot-macos.sh` from the user's IPSW; it needs
+   macOS and sudo, and it will replace HakiOS's root in `xnusys`.
 3. **The ADT is only partly ported.** `adt.py` now has the spaced-style keypad, EINT,
    PWRAP/PMIC/keys, GPIO and I2C3/I2C5 nodes. The Goodix touch, Mali-G76 GPU, CONNSYS WLAN
    and the audio codec (MT6359 vs the common MT6358/MT6366 code) are still missing or
@@ -79,8 +81,10 @@ and `ci/linux/harness.patch`; no Xcode or KDK is involved.
 1. Make the panic readable: the loader's return channel (`osfmk/arm64/loader_return.c` in
    HakiOS's working tree) or a larger, non-sheared kernel console. One boot with the string
    decides whether the kernel is healthy and only missing its root.
-2. Build the Open Mapple root image from the user's IPSW and write it to `xnusys`, then boot
-   with `mp_ufsroot=xnusys`. This is the HakiOS first-boot milestone applied to Open Mapple.
+2. Build the Open Mapple HFS+ root image from the user's IPSW on macOS
+   (`sudo tools/mkiosroot-macos.sh IPSW system.img 16g rosemary out/root`) and write it to
+   `xnusys`, then boot with `mp_ufsroot=xnusys`. This replaces HakiOS's APFS root; keep a
+   dump of the partition first if it is still wanted.
 3. Port the Goodix touch probe, the Mali-G76 GPU (the common driver targets the G57) and the
    MT6359 audio path; add each node to `adt.py` only when its driver exists.
 4. Keep `backup/boot_b_stock.img` as the way back: every test flashes **`boot_b` only** and
